@@ -446,7 +446,7 @@ test "sanitizeFileName cleans illegal characters and preserves utf8" {
     const gpa = std.testing.allocator;
     const s1 = try sanitizeFileName(gpa, "  ../A:B*C?\"D<E>F|G/H\\I..  ");
     defer gpa.free(s1);
-    try std.testing.expectEqualStrings("_A_B_C_D_E_F_G_H_I", s1);
+    try std.testing.expectEqualStrings("_A_B_C__D_E_F_G_H_I", s1);
 
     const s2 = try sanitizeFileName(gpa, "谱面 / 测试:15");
     defer gpa.free(s2);

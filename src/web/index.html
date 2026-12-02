@@ -1,0 +1,1052 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phira Downloader</title>
+<style>
+:root{
+  --bg:#0b0f17;--bg2:#121826;--bg3:#1a2234;--line:#263148;
+  --text:#e6edf7;--muted:#8fa0bd;--acc:#38bdf8;--acc2:#818cf8;
+  --ok:#34d399;--warn:#fbbf24;--err:#f87171;--r:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh}
+a{color:var(--acc);text-decoration:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--bg3);padding:7px 13px;border-radius:8px;transition:.15s}
+button:hover{border-color:var(--acc);background:#202b42}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.pri{background:linear-gradient(135deg,#0ea5e9,#6366f1);border:none;color:#fff;font-weight:600}
+button.pri:hover{filter:brightness(1.08)}
+button.ok{background:#065f46;border-color:#10b981;color:#d1fae5}
+button.danger{background:#451a1a;border-color:#7f1d1d;color:#fecaca}
+button.danger:hover{border-color:var(--err)}
+button.sm{padding:4px 9px;font-size:12px;border-radius:6px}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 10px;outline:none}
+input:focus,select:focus{border-color:var(--acc)}
+
+header{position:sticky;top:0;z-index:30;background:rgba(11,15,23,.9);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.nav{max-width:1360px;margin:0 auto;padding:10px 18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px;letter-spacing:.3px}
+.brand span{background:linear-gradient(135deg,var(--acc),var(--acc2));-webkit-background-clip:text;color:transparent}
+.badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;background:var(--bg3);border:1px solid var(--line);color:var(--muted)}
+.badge.acc{background:rgba(56,189,248,.14);border-color:rgba(56,189,248,.4);color:var(--acc)}
+.badge.ok{background:rgba(52,211,153,.14);border-color:rgba(52,211,153,.4);color:var(--ok)}
+.badge.warn{background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.4);color:var(--warn)}
+.badge.err{background:rgba(248,113,113,.14);border-color:rgba(248,113,113,.4);color:var(--err)}
+
+.views{display:flex;gap:6px;margin-left:8px}
+.views button{background:transparent;border-color:transparent;color:var(--muted);font-weight:600}
+.views button.active{background:var(--bg3);border-color:var(--line);color:var(--text)}
+.spacer{flex:1}
+.user-box{display:flex;align-items:center;gap:8px}
+.avatar{width:28px;height:28px;border-radius:50%;object-fit:cover;background:var(--bg3);border:1px solid var(--line)}
+
+main{max-width:1360px;margin:0 auto;padding:18px}
+.panel{background:var(--bg2);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:14px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.pill{padding:5px 12px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--muted);font-size:13px}
+.pill.active{background:rgba(56,189,248,.16);border-color:var(--acc);color:#fff;font-weight:600}
+.divider{height:1px;background:var(--line);margin:10px 0}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:14px}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column;transition:.16s;position:relative}
+.card:hover{border-color:var(--acc);transform:translateY(-2px)}
+.card.selected{border-color:var(--acc);box-shadow:0 0 0 2px rgba(56,189,248,.28)}
+.cover-wrap{position:relative;aspect-ratio:16/9;background:#070a10;overflow:hidden;cursor:pointer}
+.cover-wrap img{width:100%;height:100%;object-fit:cover;display:block;transition:.25s}
+.card:hover .cover-wrap img{transform:scale(1.03)}
+.cover-top{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+.cover-top>*{pointer-events:auto}
+.chk{width:20px;height:20px;accent-color:var(--acc);cursor:pointer}
+.lvl{background:rgba(11,15,23,.82);backdrop-filter:blur(4px);padding:2px 8px;border-radius:6px;font-size:12px;font-weight:700;border:1px solid rgba(255,255,255,.15)}
+.cover-bot{position:absolute;bottom:0;left:0;right:0;padding:18px 10px 7px;background:linear-gradient(transparent,rgba(0,0,0,.85));display:flex;justify-content:space-between;align-items:flex-end;gap:6px}
+.chart-title{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
+.card-body{padding:10px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
+.meta{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:auto;padding-top:6px}
+
+.pager{display:flex;justify-content:center;align-items:center;gap:10px;margin:18px 0}
+.empty{text-align:center;padding:48px 16px;color:var(--muted)}
+
+.task-item{display:grid;grid-template-columns:72px 1fr auto;gap:12px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin-bottom:8px}
+.task-thumb{width:72px;height:42px;border-radius:6px;object-fit:cover;background:var(--bg3)}
+.pbar{height:6px;background:var(--bg3);border-radius:999px;overflow:hidden;margin:6px 0}
+.pbar>div{height:100%;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .25s}
+.pbar.done>div{background:var(--ok)}
+.pbar.err>div{background:var(--err)}
+
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600;font-size:12px}
+tr:hover td{background:rgba(255,255,255,.02)}
+
+.modal-bg{position:fixed;inset:0;z-index:50;background:rgba(4,7,13,.76);backdrop-filter:blur(5px);display:none;align-items:center;justify-content:center;padding:16px}
+.modal-bg.open{display:flex}
+.modal{background:var(--bg2);border:1px solid var(--line);border-radius:14px;max-width:860px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 24px 64px rgba(0,0,0,.6)}
+.modal.sm{max-width:440px}
+.modal-hd{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--bg2);z-index:2}
+.modal-bd{padding:16px 18px}
+.detail-hero{position:relative;border-radius:10px;overflow:hidden;aspect-ratio:21/9;background:#070a10;margin-bottom:14px}
+.detail-hero img{width:100%;height:100%;object-fit:cover}
+.detail-hero .overlay{position:absolute;inset:0;background:linear-gradient(transparent 35%,rgba(11,15,23,.95));display:flex;flex-direction:column;justify-content:flex-end;padding:16px}
+.kv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin:12px 0}
+.kv{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.kv .k{font-size:11px;color:var(--muted)}
+.kv .v{font-size:13px;font-weight:600;word-break:break-word}
+.desc-box{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre-wrap;font-size:13px;max-height:220px;overflow:auto;color:#cfd9ea}
+audio{width:100%;height:36px;margin:10px 0}
+
+.toast-wrap{position:fixed;right:18px;bottom:18px;z-index:80;display:flex;flex-direction:column;gap:8px}
+.toast{background:var(--bg3);border:1px solid var(--acc);color:var(--text);padding:10px 14px;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.45);font-size:13px;max-width:340px}
+.toast.err{border-color:var(--err)}
+.toast.ok{border-color:var(--ok)}
+.hidden{display:none!important}
+@media(max-width:640px){
+  .task-item{grid-template-columns:1fr}
+  .task-thumb{display:none}
+  .detail-hero{aspect-ratio:16/9}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="nav">
+    <div class="brand"><span>Phira Downloader</span><span class="badge acc">Zig</span></div>
+    <div class="views">
+      <button id="nav-browse" class="active" onclick="switchView('browse')">谱面库</button>
+      <button id="nav-queue" onclick="switchView('queue')">下载队列 <span id="queue-badge" class="badge">0</span></button>
+      <button id="nav-local" onclick="switchView('local')">已下载 &amp; 打包 <span id="local-badge" class="badge">0</span></button>
+    </div>
+    <div class="spacer"></div>
+    <div class="user-box" id="user-box">
+      <button class="pri sm" onclick="openLogin()">登录 Phira</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- BROWSE VIEW -->
+  <section id="view-browse">
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <div class="tabs" id="tab-bar">
+          <button class="pill active" data-tab="all" onclick="setTab('all')">全部</button>
+          <button class="pill" data-tab="ranked" onclick="setTab('ranked')">上架</button>
+          <button class="pill" data-tab="special" onclick="setTab('special')">特殊</button>
+          <button class="pill" data-tab="unstable" onclick="setTab('unstable')">未上架</button>
+          <button class="pill" data-tab="popular" onclick="setTab('popular')">热门</button>
+        </div>
+        <div class="tabs" id="div-bar">
+          <span style="font-size:12px;color:var(--muted);margin-right:2px">分区:</span>
+          <button class="pill active" data-div="regular" onclick="setDiv('regular')">常规</button>
+          <button class="pill" data-div="troll" onclick="setDiv('troll')">整活</button>
+          <button class="pill" data-div="plain" onclick="setDiv('plain')">纯配置</button>
+          <button class="pill" data-div="visual" onclick="setDiv('visual')">观赏</button>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="row">
+        <input id="search-input" style="flex:1;min-width:200px" placeholder="搜索谱面名 / 谱师 / 曲师，或输入 #ID 直达 (例: #78201)" onkeydown="if(event.key==='Enter')searchNow()">
+        <select id="order-select" onchange="searchNow()">
+          <option value="-updated">最新更新</option>
+          <option value="updated">最早更新</option>
+          <option value="-rating">评分最高</option>
+          <option value="rating">评分最低</option>
+          <option value="-difficulty">难度降序</option>
+          <option value="difficulty">难度升序</option>
+          <option value="name">名称 A-Z</option>
+          <option value="-name">名称 Z-A</option>
+        </select>
+        <button onclick="toggleAdv()">筛选</button>
+        <button class="pri" onclick="searchNow()">查询</button>
+      </div>
+
+      <div id="adv-box" class="hidden" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)">
+        <div class="row">
+          <input id="tags-input" style="min-width:210px" placeholder="标签 (逗号分隔，-tag 排除)">
+          <span style="font-size:12px;color:var(--muted)">评分:</span>
+          <input id="rmin-input" type="number" step="0.5" min="0" max="5" value="0" style="width:72px">
+          <span>-</span>
+          <input id="rmax-input" type="number" step="0.5" min="0" max="5" value="5" style="width:72px">
+          <select id="review-select">
+            <option value="">审核状态: 全部</option>
+            <option value="reviewed">只看已审核</option>
+            <option value="unreviewed">只看未审核</option>
+            <option value="stable">待 Stable 审核</option>
+          </select>
+          <input id="uploader-input" style="width:130px" placeholder="上传者 UID">
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:13px">
+            <input type="checkbox" id="only-me-chk"> 我上传的
+          </label>
+          <button class="sm" onclick="resetFilters()">重置筛选</button>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="row" style="justify-content:space-between">
+        <div class="row">
+          <button class="sm" onclick="selectAllPage()">全选本页</button>
+          <button class="sm" onclick="clearSelection()">清空选择</button>
+          <button class="pri sm" id="btn-dl-sel" disabled onclick="downloadSelected()">批量下载选中 (0)</button>
+          <button class="sm" onclick="downloadWholePage()">下载整页</button>
+        </div>
+        <div class="meta" id="result-stat">加载中...</div>
+      </div>
+    </div>
+
+    <div id="chart-grid" class="grid"></div>
+    <div id="chart-empty" class="empty hidden">没有找到符合条件的谱面</div>
+
+    <div class="pager">
+      <button id="btn-prev" onclick="goPage(state.page-1)">上一页</button>
+      <span id="page-info" style="color:var(--muted)">第 1 / 1 页</span>
+      <button id="btn-next" onclick="goPage(state.page+1)">下一页</button>
+      <input id="jump-input" type="number" min="1" style="width:74px" placeholder="页码" onkeydown="if(event.key==='Enter')jumpPage()">
+      <button class="sm" onclick="jumpPage()">跳转</button>
+    </div>
+  </section>
+
+  <!-- QUEUE VIEW -->
+  <section id="view-queue" class="hidden">
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <div class="row">
+          <strong>多线程配置</strong>
+          <label class="meta">并发任务:
+            <input id="cfg-workers" type="number" min="1" max="16" value="4" style="width:64px">
+          </label>
+          <label class="meta">单文件分片线程:
+            <input id="cfg-chunks" type="number" min="1" max="16" value="4" style="width:64px">
+          </label>
+          <button class="pri sm" onclick="saveConfig()">应用</button>
+          <span class="meta" id="cfg-dir"></span>
+        </div>
+        <div class="row">
+          <button class="sm" onclick="clearFinishedTasks()">清理已结束任务</button>
+        </div>
+      </div>
+    </div>
+    <div id="queue-list"></div>
+  </section>
+
+  <!-- LOCAL & PACK VIEW -->
+  <section id="view-local" class="hidden">
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <div class="row">
+          <strong>谱面打包 (ZIP)</strong>
+          <input id="pack-name" style="width:200px" placeholder="自定义包名 (可选)">
+          <select id="pack-mode">
+            <option value="pez">PEZ 合集包 (.pez + manifest.json)</option>
+            <option value="phira">Phira 批量导出兼容包 (.zip + export.json)</option>
+          </select>
+        </div>
+        <div class="row">
+          <button class="sm" onclick="toggleSelectAllLocal()">全选/反选</button>
+          <button class="pri sm" id="btn-pack-sel" onclick="packCharts(false)">打包选中 (0)</button>
+          <button class="ok sm" onclick="packCharts(true)">一键打包全部</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <strong>已下载谱面 (<span id="dl-file-count">0</span>)</strong>
+        <button class="sm" onclick="refreshDownloads()">刷新</button>
+      </div>
+      <div style="overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:32px"></th>
+              <th>ID</th>
+              <th>谱面</th>
+              <th>难度</th>
+              <th>谱师</th>
+              <th>大小</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="local-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <strong>已打包归档 (<span id="pkg-count">0</span>)</strong>
+        <button class="sm" onclick="refreshPackages()">刷新</button>
+      </div>
+      <div style="overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>文件名</th>
+              <th>大小</th>
+              <th>创建时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="pkg-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- DETAIL MODAL -->
+<div id="detail-modal" class="modal-bg" onclick="if(event.target===this)closeModal('detail-modal')">
+  <div class="modal">
+    <div class="modal-hd">
+      <strong id="detail-hd-title">谱面详情</strong>
+      <button class="sm" onclick="closeModal('detail-modal')">关闭</button>
+    </div>
+    <div class="modal-bd" id="detail-body">加载中...</div>
+  </div>
+</div>
+
+<!-- LOGIN MODAL -->
+<div id="login-modal" class="modal-bg" onclick="if(event.target===this)closeModal('login-modal')">
+  <div class="modal sm">
+    <div class="modal-hd">
+      <strong>登录 Phira 账号</strong>
+      <button class="sm" onclick="closeModal('login-modal')">关闭</button>
+    </div>
+    <div class="modal-bd">
+      <div class="tabs" style="margin-bottom:12px">
+        <button id="ltab-pwd" class="pill active" onclick="setLoginMode('pwd')">邮箱密码</button>
+        <button id="ltab-tok" class="pill" onclick="setLoginMode('tok')">Token 登录</button>
+      </div>
+      <div id="login-pwd-box" style="display:flex;flex-direction:column;gap:10px">
+        <input id="login-email" type="email" placeholder="Phira 注册邮箱">
+        <input id="login-pass" type="password" placeholder="密码" onkeydown="if(event.key==='Enter')submitLogin()">
+      </div>
+      <div id="login-tok-box" class="hidden" style="display:flex;flex-direction:column;gap:10px">
+        <input id="login-token" placeholder="Access Token (不含 Bearer)">
+        <input id="login-rtoken" placeholder="Refresh Token (可选，用于自动续期)">
+      </div>
+      <label style="display:flex;align-items:center;gap:6px;margin:12px 0;font-size:13px;color:var(--muted)">
+        <input type="checkbox" id="login-remember" checked> 保存登录会话到本地 (session.json)
+      </label>
+      <div id="login-err" class="meta" style="color:var(--err);margin-bottom:8px"></div>
+      <button id="login-submit" class="pri" style="width:100%" onclick="submitLogin()">登录</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script>
+const state = {
+  view: 'browse',
+  tab: 'all',
+  division: 'regular',
+  page: 1,
+  pageNum: 24,
+  total: 0,
+  charts: [],
+  selected: new Map(),
+  localSelected: new Set(),
+  user: null,
+  hasRefreshToken: false,
+  loginMode: 'pwd',
+  tasks: [],
+  files: [],
+  downloadedIds: new Set(),
+  detailChart: null,
+  detailStd: false,
+};
+
+function esc(s){
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmtBytes(n){
+  if(!n) return '0 B';
+  const u=['B','KB','MB','GB']; let i=0, v=Number(n);
+  while(v>=1024 && i<u.length-1){v/=1024;i++;}
+  return v.toFixed(i?2:0)+' '+u[i];
+}
+function fmtDate(v){
+  if(!v) return '-';
+  const d = typeof v === 'number' ? new Date(v*1000) : new Date(v);
+  if(isNaN(d)) return String(v);
+  return d.toLocaleString('zh-CN', {hour12:false});
+}
+function thumbUrl(url){
+  if(!url) return '';
+  let t = url;
+  if(url.startsWith('https://phira.5wyxi.com/files/') || url.startsWith('https://files.phira.cn/')) t = url + '.thumbnail';
+  return '/api/proxy/media?url=' + encodeURIComponent(t);
+}
+function mediaUrl(url){
+  return url ? '/api/proxy/media?url=' + encodeURIComponent(url) : '';
+}
+function toast(msg, type=''){
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.textContent = msg;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+async function api(path, opts={}){
+  const r = await fetch(path, opts);
+  const txt = await r.text();
+  let data = null;
+  try { data = JSON.parse(txt); } catch { data = { raw: txt }; }
+  if(!r.ok) throw new Error(data?.error || ('HTTP ' + r.status));
+  return data;
+}
+
+function switchView(v){
+  state.view = v;
+  for(const k of ['browse','queue','local']){
+    document.getElementById('view-'+k).classList.toggle('hidden', k!==v);
+    document.getElementById('nav-'+k).classList.toggle('active', k===v);
+  }
+  if(v === 'queue' || v === 'local') refreshDownloads();
+  if(v === 'local') refreshPackages();
+}
+
+// ---------- AUTH ----------
+async function loadAuth(){
+  try {
+    const res = await api('/api/auth/me');
+    state.user = res.loggedIn ? res.user : null;
+    state.hasRefreshToken = !!res.hasRefreshToken;
+  } catch {
+    state.user = null;
+  }
+  renderUser();
+}
+function renderUser(){
+  const box = document.getElementById('user-box');
+  if(!state.user){
+    box.innerHTML = `<button class="pri sm" onclick="openLogin()">登录 Phira</button>`;
+    return;
+  }
+  const u = state.user;
+  const av = u.avatar ? `<img class="avatar" src="${esc(thumbUrl(u.avatar))}" alt="">` : '';
+  box.innerHTML = `
+    ${av}
+    <span style="font-weight:600">${esc(u.name)}</span>
+    <span class="badge acc">RKS ${(u.rks||0).toFixed(2)}</span>
+    ${state.hasRefreshToken ? `<button class="sm" onclick="refreshTokenNow()" title="刷新登录令牌">续期</button>` : ''}
+    <button class="sm danger" onclick="logoutNow()">退出</button>
+  `;
+}
+function openLogin(){
+  document.getElementById('login-err').textContent = '';
+  document.getElementById('login-modal').classList.add('open');
+}
+function closeModal(id){
+  const m = document.getElementById(id);
+  m.classList.remove('open');
+  if(id === 'detail-modal'){
+    const aud = m.querySelector('audio');
+    if(aud) aud.pause();
+  }
+}
+function setLoginMode(m){
+  state.loginMode = m;
+  document.getElementById('ltab-pwd').classList.toggle('active', m==='pwd');
+  document.getElementById('ltab-tok').classList.toggle('active', m==='tok');
+  document.getElementById('login-pwd-box').classList.toggle('hidden', m!=='pwd');
+  document.getElementById('login-tok-box').classList.toggle('hidden', m!=='tok');
+}
+async function submitLogin(){
+  const btn = document.getElementById('login-submit');
+  const errEl = document.getElementById('login-err');
+  errEl.textContent = '';
+  btn.disabled = true;
+  try {
+    const remember = document.getElementById('login-remember').checked;
+    const payload = state.loginMode === 'pwd'
+      ? { email: document.getElementById('login-email').value.trim(), password: document.getElementById('login-pass').value, remember }
+      : { token: document.getElementById('login-token').value.trim(), refreshToken: document.getElementById('login-rtoken').value.trim(), remember };
+    const res = await api('/api/auth/login', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    state.user = res.user;
+    state.hasRefreshToken = !!res.hasRefreshToken;
+    renderUser();
+    closeModal('login-modal');
+    toast('登录成功: ' + (res.user?.name || ''), 'ok');
+    loadCharts();
+  } catch(e){
+    errEl.textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+async function refreshTokenNow(){
+  try {
+    await api('/api/auth/refresh', {method:'POST'});
+    toast('令牌已刷新', 'ok');
+    loadAuth();
+  } catch(e){ toast('刷新失败: ' + e.message, 'err'); }
+}
+async function logoutNow(){
+  await api('/api/auth/logout', {method:'POST'});
+  state.user = null;
+  state.hasRefreshToken = false;
+  renderUser();
+  toast('已退出登录');
+}
+
+// ---------- CHARTS BROWSE ----------
+function setTab(t){
+  state.tab = t; state.page = 1;
+  document.querySelectorAll('#tab-bar .pill').forEach(b => b.classList.toggle('active', b.dataset.tab===t));
+  loadCharts();
+}
+function setDiv(d){
+  state.division = d; state.page = 1;
+  document.querySelectorAll('#div-bar .pill').forEach(b => b.classList.toggle('active', b.dataset.div===d));
+  loadCharts();
+}
+function toggleAdv(){
+  document.getElementById('adv-box').classList.toggle('hidden');
+}
+function resetFilters(){
+  document.getElementById('search-input').value = '';
+  document.getElementById('tags-input').value = '';
+  document.getElementById('rmin-input').value = '0';
+  document.getElementById('rmax-input').value = '5';
+  document.getElementById('review-select').value = '';
+  document.getElementById('uploader-input').value = '';
+  document.getElementById('only-me-chk').checked = false;
+  state.page = 1;
+  loadCharts();
+}
+function searchNow(){ state.page = 1; loadCharts(); }
+function goPage(p){
+  const maxP = Math.max(1, Math.ceil(state.total / state.pageNum));
+  if(p < 1 || p > maxP) return;
+  state.page = p;
+  loadCharts();
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+function jumpPage(){
+  const v = parseInt(document.getElementById('jump-input').value, 10);
+  if(v) goPage(v);
+}
+
+async function loadCharts(){
+  const grid = document.getElementById('chart-grid');
+  const empty = document.getElementById('chart-empty');
+  document.getElementById('result-stat').textContent = '加载中...';
+
+  const qs = new URLSearchParams();
+  qs.set('tab', state.tab);
+  qs.set('division', state.division);
+  qs.set('order', document.getElementById('order-select').value);
+  qs.set('page', String(state.page));
+  qs.set('pageNum', String(state.pageNum));
+
+  const search = document.getElementById('search-input').value.trim();
+  if(search) qs.set('search', search);
+  const tags = document.getElementById('tags-input').value.trim();
+  if(tags) qs.set('tags', tags);
+  const rmin = parseFloat(document.getElementById('rmin-input').value);
+  const rmax = parseFloat(document.getElementById('rmax-input').value);
+  if(!isNaN(rmin) && rmin > 0) qs.set('ratingMin', String(rmin));
+  if(!isNaN(rmax) && rmax < 5) qs.set('ratingMax', String(rmax));
+
+  const rev = document.getElementById('review-select').value;
+  if(rev === 'reviewed') qs.set('reviewed', 'true');
+  else if(rev === 'unreviewed') qs.set('reviewed', 'false');
+  else if(rev === 'stable') qs.set('stableRequest', 'true');
+
+  if(document.getElementById('only-me-chk').checked){
+    if(!state.user){ toast('请先登录才能筛选"我上传的"', 'err'); document.getElementById('only-me-chk').checked = false; }
+    else qs.set('uploader', 'me');
+  } else {
+    const up = document.getElementById('uploader-input').value.trim();
+    if(up) qs.set('uploader', up);
+  }
+
+  try {
+    const res = await api('/api/charts?' + qs.toString());
+    state.total = res.count || 0;
+    state.charts = res.results || [];
+    renderCharts();
+  } catch(e){
+    grid.innerHTML = '';
+    empty.classList.remove('hidden');
+    empty.textContent = '加载失败: ' + e.message;
+    document.getElementById('result-stat').textContent = '加载失败';
+  }
+}
+
+function renderCharts(){
+  const grid = document.getElementById('chart-grid');
+  const empty = document.getElementById('chart-empty');
+  const maxP = Math.max(1, Math.ceil(state.total / state.pageNum));
+  document.getElementById('result-stat').textContent = `共 ${state.total} 张谱面`;
+  document.getElementById('page-info').textContent = `第 ${state.page} / ${maxP} 页`;
+  document.getElementById('btn-prev').disabled = state.page <= 1;
+  document.getElementById('btn-next').disabled = state.page >= maxP;
+
+  if(!state.charts.length){
+    grid.innerHTML = '';
+    empty.classList.remove('hidden');
+    empty.textContent = '没有找到符合条件的谱面';
+    return;
+  }
+  empty.classList.add('hidden');
+  grid.innerHTML = state.charts.map(c => {
+    const sel = state.selected.has(c.id);
+    const dl = state.downloadedIds.has(c.id);
+    const rating = c.rating != null ? '★ ' + (c.rating * 5).toFixed(2) : '暂无评分';
+    const badges = [
+      c.ranked ? '<span class="badge ok">上架</span>' : '',
+      c.stable && !c.ranked ? '<span class="badge acc">特殊</span>' : '',
+      !c.reviewed ? '<span class="badge warn">待审</span>' : '',
+      dl ? '<span class="badge ok">已下载</span>' : ''
+    ].join('');
+    return `
+      <article class="card ${sel?'selected':''}" data-id="${c.id}">
+        <div class="cover-wrap" onclick="openDetail(${c.id})">
+          <img loading="lazy" src="${esc(thumbUrl(c.illustration))}" alt="${esc(c.name)}">
+          <div class="cover-top">
+            <input type="checkbox" class="chk" ${sel?'checked':''} onclick="event.stopPropagation();toggleSelect(${c.id})">
+            <span class="lvl">${esc(c.level || ('Lv.' + (c.difficulty||0).toFixed(1)))}</span>
+          </div>
+          <div class="cover-bot">
+            <div class="chart-title" title="${esc(c.name)}">${esc(c.name)}</div>
+            <span class="badge" style="flex-shrink:0">#${c.id}</span>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="meta">谱师: ${esc(c.charter || '-')} · 曲师: ${esc(c.composer || '-')}</div>
+          <div class="row" style="gap:4px">
+            <span class="badge warn">${rating}</span>
+            <span class="badge">定数 ${(c.difficulty||0).toFixed(1)}</span>
+            ${badges}
+          </div>
+          <div class="card-foot">
+            <button class="sm" onclick="openDetail(${c.id})">查看详情</button>
+            <button class="${dl?'ok':'pri'} sm" onclick="enqueueChart(${c.id})">${dl?'重新下载':'下载'}</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+  updateSelBtn();
+}
+
+function toggleSelect(id){
+  if(state.selected.has(id)) state.selected.delete(id);
+  else {
+    const c = state.charts.find(x => x.id === id);
+    if(c) state.selected.set(id, c);
+  }
+  const card = document.querySelector(`.card[data-id="${id}"]`);
+  if(card) card.classList.toggle('selected', state.selected.has(id));
+  updateSelBtn();
+}
+function selectAllPage(){
+  for(const c of state.charts) state.selected.set(c.id, c);
+  renderCharts();
+}
+function clearSelection(){
+  state.selected.clear();
+  renderCharts();
+}
+function updateSelBtn(){
+  const btn = document.getElementById('btn-dl-sel');
+  btn.textContent = `批量下载选中 (${state.selected.size})`;
+  btn.disabled = state.selected.size === 0;
+}
+
+function toEnqueuePayload(c){
+  return {
+    id: c.id, name: c.name||'', level: c.level||'', difficulty: c.difficulty||0,
+    charter: c.charter||'', composer: c.composer||'', illustration: c.illustration||'', file: c.file||''
+  };
+}
+async function enqueueCharts(list){
+  if(!list.length) return;
+  try {
+    const res = await api('/api/downloads', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ charts: list.map(toEnqueuePayload) })
+    });
+    toast(`已加入多线程下载队列: ${res.queued} 张谱面`, 'ok');
+    refreshDownloads();
+  } catch(e){ toast('加入下载失败: ' + e.message, 'err'); }
+}
+function enqueueChart(id){
+  const c = state.charts.find(x => x.id === id) || (state.detailChart && state.detailChart.id === id ? state.detailChart : null);
+  if(c) enqueueCharts([c]);
+  else api('/api/downloads', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[id]})})
+    .then(() => { toast('已加入下载队列', 'ok'); refreshDownloads(); })
+    .catch(e => toast(e.message, 'err'));
+}
+function downloadSelected(){
+  enqueueCharts(Array.from(state.selected.values()));
+  clearSelection();
+}
+function downloadWholePage(){
+  enqueueCharts(state.charts);
+}
+
+// ---------- CHART DETAIL ----------
+async function openDetail(id){
+  const modal = document.getElementById('detail-modal');
+  const body = document.getElementById('detail-body');
+  document.getElementById('detail-hd-title').textContent = `谱面详情 #${id}`;
+  body.innerHTML = '<div class="empty">正在加载谱面详情...</div>';
+  modal.classList.add('open');
+  state.detailStd = false;
+
+  try {
+    const res = await api(`/api/charts/${id}`);
+    state.detailChart = res.chart;
+    renderDetail(res);
+  } catch(e){
+    body.innerHTML = `<div class="empty" style="color:var(--err)">加载失败: ${esc(e.message)}</div>`;
+  }
+}
+
+function renderDetail(data){
+  const c = data.chart;
+  const u = data.uploader;
+  const dl = data.downloaded;
+  document.getElementById('detail-hd-title').textContent = `${c.name} (#${c.id})`;
+
+  const tags = (c.tags || []).map(t => `<span class="badge acc">#${esc(t)}</span>`).join(' ');
+  const ratingText = c.rating != null ? `${(c.rating*5).toFixed(2)} / 5.0 (${c.ratingCount || 0} 人)` : '暂无评分';
+  const statuses = [
+    c.ranked ? '<span class="badge ok">上架 Ranked</span>' : '',
+    c.stable ? '<span class="badge acc">Stable</span>' : '<span class="badge">Unstable</span>',
+    c.reviewed ? '<span class="badge ok">已审核</span>' : '<span class="badge warn">待审核</span>',
+    c.stableRequest ? '<span class="badge warn">申请 Stable 中</span>' : '',
+  ].join(' ');
+
+  const uploaderHtml = u ? `
+    <div class="panel" style="margin:12px 0;padding:10px 12px">
+      <div class="row" style="justify-content:space-between">
+        <div class="row">
+          ${u.avatar ? `<img class="avatar" style="width:38px;height:38px" src="${esc(thumbUrl(u.avatar))}">` : ''}
+          <div>
+            <div><strong>${esc(u.name)}</strong> <span class="badge">UID ${u.id}</span> <span class="badge acc">RKS ${(u.rks||0).toFixed(2)}</span></div>
+            <div class="meta">${esc(u.bio || '该上传者暂无简介')}</div>
+          </div>
+        </div>
+        <button class="sm" onclick="filterByUploader(${u.id})">查看 TA 的谱面</button>
+      </div>
+    </div>
+  ` : '';
+
+  document.getElementById('detail-body').innerHTML = `
+    <div class="detail-hero">
+      <img src="${esc(mediaUrl(c.illustration))}" alt="${esc(c.name)}">
+      <div class="overlay">
+        <div class="row" style="margin-bottom:6px">${statuses}</div>
+        <h2 style="font-size:22px;color:#fff">${esc(c.name)}</h2>
+        <div class="meta" style="color:#d1ddf0">${esc(c.level)} · 定数 ${(c.difficulty||0).toFixed(2)} · 评分 ${ratingText}</div>
+      </div>
+    </div>
+
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <div class="row">${tags || '<span class="meta">无标签</span>'}</div>
+      <div class="row">
+        <button class="pri" onclick="enqueueChart(${c.id})">${dl ? '重新下载 (.pez)' : '多线程下载 (.pez)'}</button>
+        ${dl ? `<a href="/api/downloads/${c.id}/file"><button class="ok">保存到电脑</button></a>` : ''}
+        <a href="https://phira.moe/chart/${c.id}" target="_blank" rel="noopener"><button>phira.moe</button></a>
+      </div>
+    </div>
+
+    ${c.preview ? `<div class="meta">音频预览</div><audio controls preload="none" src="${esc(mediaUrl(c.preview))}"></audio>` : ''}
+
+    <div class="kv-grid">
+      <div class="kv"><div class="k">谱师 Charter</div><div class="v">${esc(c.charter || '-')}</div></div>
+      <div class="kv"><div class="k">曲师 Composer</div><div class="v">${esc(c.composer || '-')}</div></div>
+      <div class="kv"><div class="k">画师 Illustrator</div><div class="v">${esc(c.illustrator || '-')}</div></div>
+      <div class="kv"><div class="k">创建时间</div><div class="v">${esc(fmtDate(c.created))}</div></div>
+      <div class="kv"><div class="k">谱面更新时间</div><div class="v">${esc(fmtDate(c.chartUpdated || c.updated))}</div></div>
+      <div class="kv"><div class="k">本地状态</div><div class="v">${dl ? esc(dl.file_name) + ' (' + fmtBytes(dl.size) + ')' : '未下载'}</div></div>
+    </div>
+
+    <div style="margin:12px 0">
+      <div class="meta" style="margin-bottom:4px">谱面简介</div>
+      <div class="desc-box">${esc(c.description || '暂无简介')}</div>
+    </div>
+
+    ${uploaderHtml}
+
+    <div style="margin-top:14px">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <strong>排行榜 Top 15</strong>
+        <div class="tabs">
+          <button id="ldb-normal" class="pill active sm" onclick="reloadLdb(${c.id}, false)">普通</button>
+          <button id="ldb-std" class="pill sm" onclick="reloadLdb(${c.id}, true)">课题 (Std)</button>
+        </div>
+      </div>
+      <div id="ldb-wrap">${renderRecordsTable(data.records || [])}</div>
+    </div>
+  `;
+}
+
+function renderRecordsTable(records){
+  if(!records.length) return '<div class="meta" style="padding:12px 0">暂无排行记录</div>';
+  return `<div style="overflow:auto"><table>
+    <thead><tr><th>#</th><th>玩家 UID</th><th>分数</th><th>ACC</th><th>判定 (P/G/B/M)</th><th>连击</th><th>时间</th></tr></thead>
+    <tbody>${records.map(r => `
+      <tr>
+        <td><strong>${r.rank ?? '-'}</strong></td>
+        <td>${r.player}</td>
+        <td><strong>${r.score}</strong> ${r.full_combo?'<span class="badge ok">FC</span>':''}</td>
+        <td>${((r.accuracy||0)*100).toFixed(2)}%</td>
+        <td>${r.perfect}/${r.good}/${r.bad}/${r.miss}</td>
+        <td>${r.max_combo}</td>
+        <td class="meta">${esc(fmtDate(r.time))}</td>
+      </tr>
+    `).join('')}</tbody>
+  </table></div>`;
+}
+
+async function reloadLdb(id, std){
+  state.detailStd = std;
+  document.getElementById('ldb-normal')?.classList.toggle('active', !std);
+  document.getElementById('ldb-std')?.classList.toggle('active', std);
+  const wrap = document.getElementById('ldb-wrap');
+  wrap.innerHTML = '<div class="meta">加载中...</div>';
+  try {
+    const recs = await api(`/api/charts/${id}/records?std=${std?'true':'false'}`);
+    wrap.innerHTML = renderRecordsTable(recs || []);
+  } catch(e){
+    wrap.innerHTML = `<div class="meta" style="color:var(--err)">${esc(e.message)}</div>`;
+  }
+}
+
+function filterByUploader(uid){
+  closeModal('detail-modal');
+  switchView('browse');
+  document.getElementById('adv-box').classList.remove('hidden');
+  document.getElementById('only-me-chk').checked = false;
+  document.getElementById('uploader-input').value = String(uid);
+  searchNow();
+}
+
+// ---------- DOWNLOADS & QUEUE ----------
+async function refreshDownloads(){
+  try {
+    const res = await api('/api/downloads');
+    state.tasks = res.tasks || [];
+    state.files = res.files || [];
+    state.downloadedIds = new Set(state.files.map(f => f.id));
+
+    if(res.config){
+      const wi = document.getElementById('cfg-workers');
+      const ci = document.getElementById('cfg-chunks');
+      if(document.activeElement !== wi) wi.value = res.config.workers;
+      if(document.activeElement !== ci) ci.value = res.config.chunks;
+      document.getElementById('cfg-dir').textContent = '保存目录: ' + res.config.data_dir;
+    }
+
+    const activeCount = state.tasks.filter(t => t.status==='queued' || t.status==='downloading').length;
+    document.getElementById('queue-badge').textContent = activeCount || state.tasks.length;
+    document.getElementById('local-badge').textContent = state.files.length;
+    document.getElementById('dl-file-count').textContent = state.files.length;
+
+    renderQueue();
+    renderLocalFiles();
+  } catch {}
+}
+
+function renderQueue(){
+  const box = document.getElementById('queue-list');
+  if(!state.tasks.length){
+    box.innerHTML = '<div class="panel empty">下载队列为空，去谱面库选择谱面开始多线程下载吧</div>';
+    return;
+  }
+  const stMap = {
+    queued: ['排队中',''],
+    downloading: ['下载中','acc'],
+    done: ['已完成','ok'],
+    failed: ['失败','err'],
+    cancelled: ['已取消','warn'],
+  };
+  box.innerHTML = state.tasks.map(t => {
+    const pct = t.total_bytes > 0 ? Math.min(100, (t.downloaded_bytes * 100 / t.total_bytes)) : (t.status==='done' ? 100 : 0);
+    const [label, cls] = stMap[t.status] || [t.status, ''];
+    const speed = t.status==='downloading' && t.speed_bps > 0 ? fmtBytes(t.speed_bps) + '/s' : '';
+    const chunksInfo = t.status==='downloading' ? ` · ${t.active_chunks}/${t.total_chunks} 分片线程` : '';
+    const actions = [];
+    if(t.status==='queued' || t.status==='downloading') actions.push(`<button class="sm danger" onclick="cancelTask(${t.id})">取消</button>`);
+    if(t.status==='failed' || t.status==='cancelled') actions.push(`<button class="sm pri" onclick="retryTask(${t.id})">重试</button>`);
+    if(t.status==='done') actions.push(`<a href="/api/downloads/${t.id}/file"><button class="sm ok">保存 .pez</button></a>`);
+    actions.push(`<button class="sm" onclick="openDetail(${t.id})">详情</button>`);
+
+    return `
+      <div class="task-item">
+        <img class="task-thumb" src="${esc(thumbUrl(t.illustration))}" alt="">
+        <div>
+          <div class="row" style="justify-content:space-between">
+            <div><strong>${esc(t.name)}</strong> <span class="badge">#${t.id}</span> <span class="badge ${cls}">${label}</span></div>
+            <div class="meta">${pct.toFixed(1)}% ${speed ? '· ' + speed : ''}${chunksInfo}</div>
+          </div>
+          <div class="pbar ${t.status==='done'?'done':(t.status==='failed'?'err':'')}"><div style="width:${pct.toFixed(1)}%"></div></div>
+          <div class="meta">
+            ${fmtBytes(t.downloaded_bytes)}${t.total_bytes ? ' / ' + fmtBytes(t.total_bytes) : ''}
+            ${t.file_name ? ' · ' + esc(t.file_name) : ''}
+            ${t.error_msg ? ' · <span style="color:var(--err)">' + esc(t.error_msg) + '</span>' : ''}
+          </div>
+        </div>
+        <div class="row">${actions.join('')}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function saveConfig(){
+  const workers = parseInt(document.getElementById('cfg-workers').value, 10);
+  const chunks = parseInt(document.getElementById('cfg-chunks').value, 10);
+  try {
+    const res = await api('/api/config', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ workers, chunks })
+    });
+    toast(`配置已生效: 并发=${res.workers}, 分片线程=${res.chunks}`, 'ok');
+  } catch(e){ toast(e.message, 'err'); }
+}
+async function cancelTask(id){
+  await api(`/api/downloads/${id}/cancel`, {method:'POST'});
+  refreshDownloads();
+}
+async function retryTask(id){
+  await api(`/api/downloads/${id}/retry`, {method:'POST'});
+  refreshDownloads();
+}
+async function clearFinishedTasks(){
+  await api('/api/downloads/clear', {method:'POST'});
+  refreshDownloads();
+}
+
+// ---------- LOCAL LIBRARY & PACKAGING ----------
+function renderLocalFiles(){
+  const tbody = document.getElementById('local-tbody');
+  const validIds = new Set(state.files.map(f => f.id));
+  for(const id of Array.from(state.localSelected)){
+    if(!validIds.has(id)) state.localSelected.delete(id);
+  }
+  updatePackSelBtn();
+
+  if(!state.files.length){
+    tbody.innerHTML = '<tr><td colspan="7" class="empty">还没有已下载的谱面</td></tr>';
+    return;
+  }
+  tbody.innerHTML = state.files.map(f => `
+    <tr>
+      <td><input type="checkbox" class="chk" ${state.localSelected.has(f.id)?'checked':''} onchange="toggleLocalSel(${f.id})"></td>
+      <td>#${f.id}</td>
+      <td><strong>${esc(f.name)}</strong><div class="meta">${esc(f.file_name)}</div></td>
+      <td>${esc(f.level || '-')} (${(f.difficulty||0).toFixed(1)})</td>
+      <td>${esc(f.charter || '-')}</td>
+      <td>${fmtBytes(f.size)}</td>
+      <td class="row">
+        <a href="/api/downloads/${f.id}/file"><button class="sm ok">下载</button></a>
+        <button class="sm" onclick="openDetail(${f.id})">详情</button>
+        <button class="sm danger" onclick="deleteLocal(${f.id})">删除</button>
+      </td>
+    </tr>
+  `).join('');
+}
+function toggleLocalSel(id){
+  if(state.localSelected.has(id)) state.localSelected.delete(id);
+  else state.localSelected.add(id);
+  updatePackSelBtn();
+}
+function toggleSelectAllLocal(){
+  if(state.localSelected.size === state.files.length) state.localSelected.clear();
+  else state.files.forEach(f => state.localSelected.add(f.id));
+  renderLocalFiles();
+}
+function updatePackSelBtn(){
+  const btn = document.getElementById('btn-pack-sel');
+  btn.textContent = `打包选中 (${state.localSelected.size})`;
+  btn.disabled = state.localSelected.size === 0;
+}
+async function deleteLocal(id){
+  if(!confirm('确定删除本地谱面 #' + id + ' 吗？')) return;
+  await api(`/api/downloads/${id}`, {method:'DELETE'});
+  toast('已删除本地谱面 #' + id);
+  refreshDownloads();
+}
+
+async function packCharts(all){
+  const ids = all ? [] : Array.from(state.localSelected);
+  if(!all && !ids.length) return;
+  const name = document.getElementById('pack-name').value.trim();
+  const mode = document.getElementById('pack-mode').value;
+  try {
+    const res = await api('/api/pack', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ ids, name, mode })
+    });
+    toast(`打包完成: ${res.fileName} (${res.chartCount} 张, ${fmtBytes(res.size)})`, 'ok');
+    document.getElementById('pack-name').value = '';
+    refreshPackages();
+    // Trigger browser download immediately
+    const a = document.createElement('a');
+    a.href = res.url;
+    a.download = res.fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } catch(e){ toast('打包失败: ' + e.message, 'err'); }
+}
+
+async function refreshPackages(){
+  try {
+    const pkgs = await api('/api/packages');
+    document.getElementById('pkg-count').textContent = pkgs.length;
+    const tbody = document.getElementById('pkg-tbody');
+    if(!pkgs.length){
+      tbody.innerHTML = '<tr><td colspan="4" class="empty">暂无打包文件</td></tr>';
+      return;
+    }
+    tbody.innerHTML = pkgs.map(p => {
+      const url = '/api/packages/' + encodeURIComponent(p.file_name);
+      return `
+        <tr>
+          <td><strong>${esc(p.file_name)}</strong></td>
+          <td>${fmtBytes(p.size)}</td>
+          <td class="meta">${esc(fmtDate(p.modified_at))}</td>
+          <td class="row">
+            <a href="${url}"><button class="sm ok">下载 ZIP</button></a>
+            <button class="sm danger" onclick="deletePkg(${JSON.stringify(p.file_name)})">删除</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  } catch {}
+}
+
+async function deletePkg(name){
+  await api('/api/packages/' + encodeURIComponent(name), {method:'DELETE'});
+  toast('已删除归档: ' + name);
+  refreshPackages();
+}
+
+// ---------- BOOTSTRAP ----------
+async function init(){
+  await Promise.all([loadAuth(), refreshDownloads(), refreshPackages()]);
+  loadCharts();
+  setInterval(() => {
+    const active = state.tasks.some(t => t.status==='queued' || t.status==='downloading');
+    if(active || state.view === 'queue') refreshDownloads();
+  }, 1000);
+}
+init();
+</script>
+</body>
+</html>

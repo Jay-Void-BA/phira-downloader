@@ -1,0 +1,178 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    name: Format, Test & Smoke Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Zig 0.16.0
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Check formatting
+        run: zig fmt --check build.zig src/
+
+      - name: Run unit tests
+        run: zig build test --summary all
+
+      - name: Build native binary
+        run: zig build -Doptimize=ReleaseSafe
+
+      - name: Smoke test CLI & HTTP API
+        run: |
+          set -euo pipefail
+          ./zig-out/bin/phira-downloader --version
+          ./zig-out/bin/phira-downloader --help >/dev/null
+
+          rm -rf /tmp/phira-smoke
+          ./zig-out/bin/phira-downloader --host 127.0.0.1 --port 18080 --dir /tmp/phira-smoke --workers 2 --chunks 4 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/api/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.2
+          done
+
+          curl -fsS http://127.0.0.1:18080/api/health | grep -q '"ok":true'
+          curl -fsS http://127.0.0.1:18080/ | grep -q 'Phira Downloader'
+          curl -fsS http://127.0.0.1:18080/api/auth/me | grep -q '"loggedIn":false'
+          curl -fsS -X POST http://127.0.0.1:18080/api/config -H 'Content-Type: application/json' -d '{"workers":4,"chunks":4}' | grep -q '"chunks":4'
+          curl -fsS http://127.0.0.1:18080/api/downloads | grep -q '"tasks":'
+          curl -fsS http://127.0.0.1:18080/api/packages | grep -q '^\['
+
+          # End-to-end online chart query, detail, multi-threaded download & ZIP pack test
+          CHART_JSON=$(curl -fsS "http://127.0.0.1:18080/api/charts?tab=ranked&division=regular&page=1&pageNum=1")
+          CHART_ID=$(echo "$CHART_JSON" | python3 -c "import sys,json; r=json.load(sys.stdin)['results']; print(r[0]['id'])")
+          echo "Testing chart #$CHART_ID"
+
+          curl -fsS "http://127.0.0.1:18080/api/charts/${CHART_ID}" | grep -q '"chart":'
+          curl -fsS -X POST http://127.0.0.1:18080/api/downloads \
+            -H 'Content-Type: application/json' \
+            -d "{\"ids\":[${CHART_ID}]}" | grep -q '"queued":1'
+
+          for i in $(seq 1 120); do
+            STATUS=$(curl -fsS http://127.0.0.1:18080/api/downloads | python3 -c "import sys,json; ts=json.load(sys.stdin)['tasks']; print(ts[0]['status'] if ts else '')")
+            if [ "$STATUS" = "done" ]; then
+              echo "Chart #$CHART_ID downloaded successfully"
+              break
+            elif [ "$STATUS" = "failed" ]; then
+              curl -fsS http://127.0.0.1:18080/api/downloads
+              exit 1
+            fi
+            sleep 0.5
+          done
+          [ "$STATUS" = "done" ]
+
+          PACK_RESP=$(curl -fsS -X POST http://127.0.0.1:18080/api/pack \
+            -H 'Content-Type: application/json' \
+            -d "{\"ids\":[${CHART_ID}],\"name\":\"smoke-pack\",\"mode\":\"phira\"}")
+          echo "Pack response: $PACK_RESP"
+          echo "$PACK_RESP" | grep -q '"chartCount":1'
+
+          curl -fsS "http://127.0.0.1:18080/api/packages/smoke-pack.zip" -o /tmp/smoke-pack.zip
+          unzip -t /tmp/smoke-pack.zip
+          unzip -l /tmp/smoke-pack.zip | grep -q 'export.json'
+
+  build:
+    name: Build (${{ matrix.asset }})
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-linux-musl
+            asset: phira-downloader-linux-x86_64
+            ext: tar.gz
+            bin: phira-downloader
+          - target: aarch64-linux-musl
+            asset: phira-downloader-linux-aarch64
+            ext: tar.gz
+            bin: phira-downloader
+          - target: x86_64-macos
+            asset: phira-downloader-macos-x86_64
+            ext: tar.gz
+            bin: phira-downloader
+          - target: aarch64-macos
+            asset: phira-downloader-macos-aarch64
+            ext: tar.gz
+            bin: phira-downloader
+          - target: x86_64-windows
+            asset: phira-downloader-windows-x86_64
+            ext: zip
+            bin: phira-downloader.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Zig 0.16.0
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Cross-compile for ${{ matrix.target }}
+        run: zig build -Dtarget=${{ matrix.target }} -Doptimize=ReleaseSafe
+
+      - name: Package release archive
+        run: |
+          mkdir -p dist stage
+          cp "zig-out/bin/${{ matrix.bin }}" README.md LICENSE stage/
+          if [ "${{ matrix.ext }}" = "zip" ]; then
+            (cd stage && zip -r "../dist/${{ matrix.asset }}.zip" .)
+          else
+            tar -czf "dist/${{ matrix.asset }}.tar.gz" -C stage .
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/*
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        working-directory: release-artifacts
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          PRERELEASE_FLAG=""
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "$TAG" release-artifacts/* \
+            --title "$TAG" \
+            --generate-notes \
+            $PRERELEASE_FLAG

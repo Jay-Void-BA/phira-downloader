@@ -1,0 +1,9 @@
+.zig-cache/
+zig-out/
+data/
+downloads/
+packages/
+session.json
+*.pez
+*.part
+.DS_Store

@@ -3,6 +3,13 @@ const builtin = @import("builtin");
 const Io = std.Io;
 const server_mod = @import("server.zig");
 
+// iOS SDK does not export macOS's private `_dyld_get_image_header_containing_address`,
+// which Zig's Mach-O stack-trace symbolizer references in default panic handlers.
+pub const panic = if (builtin.os.tag == .ios) std.debug.simple_panic else std.debug.FullPanic(std.debug.defaultPanic);
+pub const debug = if (builtin.os.tag == .ios) struct {
+    pub const SelfInfo = void;
+} else struct {};
+
 var start_lock: std.atomic.Value(u32) = .init(0);
 var active_port: std.atomic.Value(i32) = .init(0);
 

@@ -321,7 +321,9 @@ jobs:
           rm -rf /tmp/ios-objs
           mkdir -p /tmp/ios-objs
           (cd /tmp/ios-objs && ar x "$OLDPWD/zig-out/lib/libphira_downloader.a")
+          chmod 644 /tmp/ios-objs/*.o
           libtool -static -o zig-out/lib/libphira_downloader.a /tmp/ios-objs/*.o 2>&1 | tee -a "$LOG"
+          nm -g zig-out/lib/libphira_downloader.a | grep -q "phira_start_server"
 
           SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
           xcrun --sdk iphoneos swiftc \

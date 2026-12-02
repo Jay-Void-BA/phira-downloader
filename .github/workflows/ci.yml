@@ -317,6 +317,12 @@ jobs:
           cp mobile/ios/Info.plist "$APP_DIR/Info.plist"
           plutil -lint "$APP_DIR/Info.plist" 2>&1 | tee -a "$LOG"
 
+          # Repack Zig's static archive with Apple libtool so 64-bit Mach-O members are 8-byte aligned
+          rm -rf /tmp/ios-objs
+          mkdir -p /tmp/ios-objs
+          (cd /tmp/ios-objs && ar x "$OLDPWD/zig-out/lib/libphira_downloader.a")
+          libtool -static -o zig-out/lib/libphira_downloader.a /tmp/ios-objs/*.o 2>&1 | tee -a "$LOG"
+
           SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
           xcrun --sdk iphoneos swiftc \
             -parse-as-library \

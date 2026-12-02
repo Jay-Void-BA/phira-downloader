@@ -96,6 +96,59 @@ pub const TaskSnapshot = struct {
     }
 };
 
+fn Atomic64(comptime T: type) type {
+    if (@bitSizeOf(usize) >= 64) {
+        return std.atomic.Value(T);
+    }
+    return struct {
+        const Self = @This();
+        lock: std.atomic.Value(u32) = .init(0),
+        raw: T,
+
+        pub fn init(val: T) Self {
+            return .{ .raw = val };
+        }
+
+        inline fn acquireLock(self: *Self) void {
+            while (self.lock.cmpxchgWeak(0, 1, .acquire, .monotonic) != null) {
+                std.atomic.spinLoopHint();
+            }
+        }
+
+        inline fn releaseLock(self: *Self) void {
+            self.lock.store(0, .release);
+        }
+
+        pub fn load(self: *Self, comptime _: std.builtin.AtomicOrder) T {
+            self.acquireLock();
+            defer self.releaseLock();
+            return self.raw;
+        }
+
+        pub fn store(self: *Self, val: T, comptime _: std.builtin.AtomicOrder) void {
+            self.acquireLock();
+            defer self.releaseLock();
+            self.raw = val;
+        }
+
+        pub fn fetchAdd(self: *Self, delta: T, comptime _: std.builtin.AtomicOrder) T {
+            self.acquireLock();
+            defer self.releaseLock();
+            const old = self.raw;
+            self.raw = old +% delta;
+            return old;
+        }
+
+        pub fn fetchSub(self: *Self, delta: T, comptime _: std.builtin.AtomicOrder) T {
+            self.acquireLock();
+            defer self.releaseLock();
+            const old = self.raw;
+            self.raw = old -% delta;
+            return old;
+        }
+    };
+}
+
 const DownloadTask = struct {
     id: i32,
     name: []u8,
@@ -109,12 +162,12 @@ const DownloadTask = struct {
     error_msg: []u8,
     status: TaskStatus,
     cancel_flag: std.atomic.Value(bool) = .init(false),
-    downloaded_bytes: std.atomic.Value(u64) = .init(0),
-    total_bytes: std.atomic.Value(u64) = .init(0),
+    downloaded_bytes: Atomic64(u64) = .init(0),
+    total_bytes: Atomic64(u64) = .init(0),
     active_chunks: std.atomic.Value(u32) = .init(0),
     total_chunks: std.atomic.Value(u32) = .init(1),
-    started_ms: std.atomic.Value(i64) = .init(0),
-    finished_ms: std.atomic.Value(i64) = .init(0),
+    started_ms: Atomic64(i64) = .init(0),
+    finished_ms: Atomic64(i64) = .init(0),
     updated_at: i64,
 
     fn deinit(self: *DownloadTask, gpa: Allocator) void {

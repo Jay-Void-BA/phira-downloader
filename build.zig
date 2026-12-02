@@ -42,6 +42,7 @@ pub fn build(b: *std.Build) void {
         .name = "phira_downloader",
         .root_module = ios_mod,
     });
+    ios_lib.bundle_compiler_rt = true;
     const install_ios = b.addInstallArtifact(ios_lib, .{});
     const ios_step = b.step("lib-ios", "Build static library for iOS");
     ios_step.dependOn(&install_ios.step);

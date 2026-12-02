@@ -36,6 +36,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .link_libc = true,
+        .strip = true,
     });
     const ios_lib = b.addLibrary(.{
         .linkage = .static,
@@ -47,16 +48,17 @@ pub fn build(b: *std.Build) void {
     const ios_step = b.step("lib-ios", "Build static library for iOS");
     ios_step.dependOn(&install_ios.step);
 
-    // Android JNI shared library (libphira_downloader.so)
+    // Android JNI shared library (libphira_downloader.so), stripped & 16KB page-aligned by default
     const android_mod = b.createModule(.{
         .root_source_file = b.path("src/ffi.zig"),
         .target = target,
         .optimize = optimize,
         .link_libc = true,
+        .strip = true,
     });
     android_mod.addCSourceFile(.{
         .file = b.path("mobile/android/jni_bridge.c"),
-        .flags = &.{"-O2"},
+        .flags = &.{"-Os"},
     });
     const android_lib = b.addLibrary(.{
         .linkage = .dynamic,

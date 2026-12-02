@@ -1,14 +1,75 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const Io = std.Io;
+const Allocator = std.mem.Allocator;
+const Alignment = std.mem.Alignment;
 const server_mod = @import("server.zig");
 
-// iOS SDK does not export macOS's private `_dyld_get_image_header_containing_address`,
-// which Zig's Mach-O stack-trace symbolizer references in default panic handlers.
-pub const panic = if (builtin.os.tag == .ios) std.debug.simple_panic else std.debug.FullPanic(std.debug.defaultPanic);
-pub const debug = if (builtin.os.tag == .ios) struct {
+const is_mobile = builtin.os.tag == .ios or builtin.abi.isAndroid();
+
+// Avoid private macOS dyld symbol on iOS and stripped-ELF DWARF unwinding on Android.
+pub const panic = if (is_mobile) std.debug.simple_panic else std.debug.FullPanic(std.debug.defaultPanic);
+pub const debug = if (is_mobile) struct {
     pub const SelfInfo = void;
 } else struct {};
+
+const MOBILE_THREAD_STACK_SIZE: usize = 1024 * 1024;
+
+/// MTE-safe C heap allocator for Android (GrapheneOS / Pixel 8-10 Scudo MTE) and iOS.
+/// Unlike `std.heap.c_allocator`, this NEVER calls `malloc_usable_size` to expand
+/// allocations in-place beyond the requested MTE-tagged granule, preventing `SEGV_MTESERR`.
+const safe_c_allocator: Allocator = .{
+    .ptr = undefined,
+    .vtable = &SafeCAllocator.vtable,
+};
+
+const SafeCAllocator = struct {
+    const c = std.c;
+
+    const vtable: Allocator.VTable = .{
+        .alloc = alloc,
+        .resize = resize,
+        .remap = remap,
+        .free = free,
+    };
+
+    fn isStandardAlign(alignment: Alignment) bool {
+        return alignment.toByteUnits() <= @alignOf(c.max_align_t);
+    }
+
+    fn alloc(_: *anyopaque, len: usize, alignment: Alignment, _: usize) ?[*]u8 {
+        if (len == 0) return null;
+        if (isStandardAlign(alignment)) {
+            const actual_len = @max(len, alignment.toByteUnits());
+            const ptr = c.malloc(actual_len) orelse return null;
+            return @ptrCast(ptr);
+        }
+        const effective_align = @max(alignment.toByteUnits(), @sizeOf(usize));
+        var aligned_ptr: ?*anyopaque = null;
+        if (c.posix_memalign(&aligned_ptr, effective_align, len) != 0) return null;
+        return @ptrCast(aligned_ptr orelse return null);
+    }
+
+    fn resize(_: *anyopaque, memory: []u8, _: Alignment, new_len: usize, _: usize) bool {
+        // Never grow in-place via `malloc_usable_size` — under ARMv9 MTE only the
+        // originally requested bytes (rounded to 16B) carry the allocation's memory tag.
+        return new_len <= memory.len;
+    }
+
+    fn remap(_: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, _: usize) ?[*]u8 {
+        if (new_len <= memory.len) return memory.ptr;
+        if (isStandardAlign(alignment)) {
+            const actual_len = @max(new_len, alignment.toByteUnits());
+            const ptr = c.realloc(memory.ptr, actual_len) orelse return null;
+            return @ptrCast(ptr);
+        }
+        return null;
+    }
+
+    fn free(_: *anyopaque, memory: []u8, _: Alignment, _: usize) void {
+        c.free(memory.ptr);
+    }
+};
 
 var start_lock: std.atomic.Value(u32) = .init(0);
 var active_port: std.atomic.Value(i32) = .init(0);
@@ -69,8 +130,10 @@ fn startInner(
     workers: u32,
     chunks: u32,
 ) !u16 {
-    const gpa = if (builtin.link_libc) std.heap.c_allocator else std.heap.smp_allocator;
-    mobile_threaded = .init(gpa, .{});
+    const gpa = if (builtin.link_libc) safe_c_allocator else std.heap.smp_allocator;
+    mobile_threaded = .init(gpa, .{
+        .stack_size = MOBILE_THREAD_STACK_SIZE,
+    });
     const base_io = mobile_threaded.io();
     const io = buildPlatformIo(base_io);
 
@@ -85,7 +148,7 @@ fn startInner(
     });
 
     const bound_port = running.bound_port;
-    const th = try std.Thread.spawn(.{}, acceptThread, .{running});
+    const th = try std.Thread.spawn(.{ .stack_size = MOBILE_THREAD_STACK_SIZE }, acceptThread, .{running});
     th.detach();
     return bound_port;
 }
@@ -117,16 +180,32 @@ const AndroidDns = struct {
     ) Io.net.HostName.LookupError!void {
         const t: *Io.Threaded = @ptrCast(@alignCast(userdata));
         const t_io = t.io();
+        // Contract: MUST always close `resolved` before returning, even on error.
+        defer resolved.close(t_io);
+
         const name = host_name.bytes;
 
         if (Io.net.IpAddress.parseIp4(name, options.port)) |addr| {
-            resolved.putOne(t_io, .{ .address = addr }) catch return error.Unexpected;
+            resolved.putOne(t_io, .{ .address = addr }) catch |err| switch (err) {
+                error.Closed => return,
+                error.Canceled => return error.Canceled,
+            };
             return;
         } else |_| {}
         if (Io.net.IpAddress.parseIp6(name, options.port)) |addr| {
-            resolved.putOne(t_io, .{ .address = addr }) catch return error.Unexpected;
+            resolved.putOne(t_io, .{ .address = addr }) catch |err| switch (err) {
+                error.Closed => return,
+                error.Canceled => return error.Canceled,
+            };
             return;
         } else |_| {}
+        if (std.ascii.eqlIgnoreCase(name, "localhost")) {
+            resolved.putOne(t_io, .{ .address = .{ .ip4 = .loopback(options.port) } }) catch |err| switch (err) {
+                error.Closed => return,
+                error.Canceled => return error.Canceled,
+            };
+            return;
+        }
 
         var name_buf: [Io.net.HostName.max_len + 1]u8 = undefined;
         if (name.len >= name_buf.len) return error.UnknownHostName;
@@ -168,9 +247,26 @@ const AndroidDns = struct {
         var cur = res;
         while (cur) |info| : (cur = info.next) {
             const raw_addr = info.addr orelse continue;
-            if (raw_addr.family != std.posix.AF.INET and raw_addr.family != std.posix.AF.INET6) continue;
-            const ip = Io.Threaded.addressFromPosix(@alignCast(@fieldParentPtr("any", raw_addr)));
-            resolved.putOne(t_io, .{ .address = ip }) catch return error.Unexpected;
+            // Copy exact sockaddr size into local storage so we never read past
+            // Bionic Scudo's MTE-tagged 16-byte sockaddr_in allocation.
+            var storage: Io.Threaded.PosixAddress = undefined;
+            if (raw_addr.family == std.posix.AF.INET and info.addrlen >= @sizeOf(std.posix.sockaddr.in)) {
+                const src: [*]const u8 = @ptrCast(raw_addr);
+                const dst: [*]u8 = @ptrCast(&storage.in);
+                @memcpy(dst[0..@sizeOf(std.posix.sockaddr.in)], src[0..@sizeOf(std.posix.sockaddr.in)]);
+            } else if (raw_addr.family == std.posix.AF.INET6 and info.addrlen >= @sizeOf(std.posix.sockaddr.in6)) {
+                const src: [*]const u8 = @ptrCast(raw_addr);
+                const dst: [*]u8 = @ptrCast(&storage.in6);
+                @memcpy(dst[0..@sizeOf(std.posix.sockaddr.in6)], src[0..@sizeOf(std.posix.sockaddr.in6)]);
+            } else {
+                continue;
+            }
+
+            const ip = Io.Threaded.addressFromPosix(&storage);
+            resolved.putOne(t_io, .{ .address = ip }) catch |err| switch (err) {
+                error.Closed => break,
+                error.Canceled => return error.Canceled,
+            };
             pushed += 1;
         }
         if (pushed == 0) return error.UnknownHostName;

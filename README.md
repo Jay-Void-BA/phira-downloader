@@ -14,12 +14,13 @@
   - 谱面分区：`常规 (regular)` / `整活 (troll)` / `纯配置 (plain)` / `观赏 (visual)`
   - 支持关键词搜索、`#ID` 直达、标签包含/排除、评分范围、排序、审核状态与上传者筛选
 - **谱面详情页**：高清曲绘、内置音频预览播放、谱师/曲师/画师信息、简介、上传者信息及 Top 15 排行榜（普通 / 课题 Std 切换）
-- **下载后打包 (ZIP)**：内置零依赖 ZIP 打包器，支持将选中或全部已下载谱面打包为：
+- **下载后打包与清理 (ZIP / 自动删除)**：内置零依赖 ZIP 打包器，支持将选中或全部已下载谱面打包为：
   - **PEZ 合集包**（`.pez` + `manifest.json`）
   - **Phira 批量导出兼容包**（`.zip` + `export.json`）
+  - 支持**导出/下载后自动删除本地副本**、**打包完成后自动删除源谱面**以及**批量删除已下载谱面**
 - **移动端支持**：
-  - **iOS (`.ipa`)**：ARM64 原生 Zig 静态库 + `WKWebView` + 系统分享/文件 App 共享（支持 TrollStore / AltStore / SideStore / Sideloadly 侧载）
-  - **Android (`.apk`)**：`arm64-v8a` / `armeabi-v7a` / `x86_64` 多架构 Zig JNI 动态库（16KB 页对齐）+ 原生 `WebView` + 自动导出至 `Download/PhiraDownloader/`
+  - **iOS (`.ipa`)**：ARM64 原生 Zig 静态库（strip 瘦身）+ `WKWebView` + 系统分享/文件 App 共享（支持 TrollStore / AltStore / SideStore / Sideloadly 侧载）
+  - **Android (`.apk`)**：`arm64-v8a` / `armeabi-v7a` / `x86_64` 三架构 Zig JNI 动态库（`ReleaseSmall` + `strip` 默认瘦身、16KB 页对齐、ARMv9 MTE 兼容）+ 原生 `WebView` + 自动导出至 `Download/PhiraDownloader/`
 
 ## 目录结构
 

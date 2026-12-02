@@ -228,6 +228,9 @@ audio{width:100%;height:36px;margin:10px 0}
           <span class="meta" id="cfg-dir"></span>
         </div>
         <div class="row">
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--muted)">
+            <input type="checkbox" id="chk-del-after-q" onchange="setAutoDeleteAfterExport(this.checked)"> 导出后自动删除本地文件
+          </label>
           <button class="sm" onclick="clearFinishedTasks()">清理已结束任务</button>
         </div>
       </div>
@@ -251,7 +254,17 @@ audio{width:100%;height:36px;margin:10px 0}
           <button class="sm" onclick="toggleSelectAllLocal()">全选/反选</button>
           <button class="pri sm" id="btn-pack-sel" onclick="packCharts(false)">打包选中 (0)</button>
           <button class="ok sm" onclick="packCharts(true)">一键打包全部</button>
+          <button class="danger sm" id="btn-del-sel" disabled onclick="deleteSelectedLocal()">删除选中 (0)</button>
         </div>
+      </div>
+      <div class="divider"></div>
+      <div class="row" style="gap:16px">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)">
+          <input type="checkbox" id="chk-del-after-l" onchange="setAutoDeleteAfterExport(this.checked)"> 导出/下载文件后自动删除本地副本
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)">
+          <input type="checkbox" id="chk-del-src" onchange="setDeleteSourcesAfterPack(this.checked)"> 打包完成后自动删除源谱面 (.pez)
+        </label>
       </div>
     </div>
 
@@ -361,7 +374,51 @@ const state = {
   downloadedIds: new Set(),
   detailChart: null,
   detailStd: false,
+  autoDeleteAfterExport: localStorage.getItem('phira_auto_del_export') === '1',
+  deleteSourcesAfterPack: localStorage.getItem('phira_del_src_pack') === '1',
 };
+
+function syncDeletePrefs(){
+  const q = document.getElementById('chk-del-after-q');
+  const l = document.getElementById('chk-del-after-l');
+  const s = document.getElementById('chk-del-src');
+  if(q) q.checked = state.autoDeleteAfterExport;
+  if(l) l.checked = state.autoDeleteAfterExport;
+  if(s) s.checked = state.deleteSourcesAfterPack;
+}
+function setAutoDeleteAfterExport(v){
+  state.autoDeleteAfterExport = !!v;
+  localStorage.setItem('phira_auto_del_export', v ? '1' : '0');
+  syncDeletePrefs();
+  toast(v ? '已开启：下载/导出文件后自动删除本地副本' : '已关闭：保留本地下载副本');
+}
+function setDeleteSourcesAfterPack(v){
+  state.deleteSourcesAfterPack = !!v;
+  localStorage.setItem('phira_del_src_pack', v ? '1' : '0');
+  syncDeletePrefs();
+  toast(v ? '已开启：打包后自动删除源谱面' : '已关闭：打包后保留源谱面');
+}
+function exportFile(url, refreshType){
+  const sep = url.includes('?') ? '&' : '?';
+  const finalUrl = state.autoDeleteAfterExport ? (url + sep + 'deleteAfter=1') : url;
+  const a = document.createElement('a');
+  a.href = finalUrl;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  if(state.autoDeleteAfterExport){
+    toast('已开始导出，完成后自动删除本地副本');
+    setTimeout(() => {
+      if(refreshType === 'pkg') refreshPackages();
+      else refreshDownloads();
+    }, 1500);
+    setTimeout(() => {
+      if(refreshType === 'pkg') refreshPackages();
+      else refreshDownloads();
+    }, 4000);
+  }
+}
 
 function esc(s){
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -759,7 +816,8 @@ function renderDetail(data){
       <div class="row">${tags || '<span class="meta">无标签</span>'}</div>
       <div class="row">
         <button class="pri" onclick="enqueueChart(${c.id})">${dl ? '重新下载 (.pez)' : '多线程下载 (.pez)'}</button>
-        ${dl ? `<a href="/api/downloads/${c.id}/file"><button class="ok">保存到电脑</button></a>` : ''}
+        ${dl ? `<button class="ok" onclick="exportFile('/api/downloads/${c.id}/file','chart')">保存到设备</button>` : ''}
+        ${dl ? `<button class="danger" onclick="deleteLocal(${c.id}).then(()=>closeModal('detail-modal'))">删除本地</button>` : ''}
         <a href="https://phira.moe/chart/${c.id}" target="_blank" rel="noopener"><button>phira.moe</button></a>
       </div>
     </div>
@@ -883,7 +941,10 @@ function renderQueue(){
     const actions = [];
     if(t.status==='queued' || t.status==='downloading') actions.push(`<button class="sm danger" onclick="cancelTask(${t.id})">取消</button>`);
     if(t.status==='failed' || t.status==='cancelled') actions.push(`<button class="sm pri" onclick="retryTask(${t.id})">重试</button>`);
-    if(t.status==='done') actions.push(`<a href="/api/downloads/${t.id}/file"><button class="sm ok">保存 .pez</button></a>`);
+    if(t.status==='done') {
+      actions.push(`<button class="sm ok" onclick="exportFile('/api/downloads/${t.id}/file','chart')">保存 .pez</button>`);
+      actions.push(`<button class="sm danger" onclick="deleteLocal(${t.id})">删除</button>`);
+    }
     actions.push(`<button class="sm" onclick="openDetail(${t.id})">详情</button>`);
 
     return `
@@ -953,7 +1014,7 @@ function renderLocalFiles(){
       <td>${esc(f.charter || '-')}</td>
       <td>${fmtBytes(f.size)}</td>
       <td class="row">
-        <a href="/api/downloads/${f.id}/file"><button class="sm ok">下载</button></a>
+        <button class="sm ok" onclick="exportFile('/api/downloads/${f.id}/file','chart')">导出</button>
         <button class="sm" onclick="openDetail(${f.id})">详情</button>
         <button class="sm danger" onclick="deleteLocal(${f.id})">删除</button>
       </td>
@@ -974,12 +1035,31 @@ function updatePackSelBtn(){
   const btn = document.getElementById('btn-pack-sel');
   btn.textContent = `打包选中 (${state.localSelected.size})`;
   btn.disabled = state.localSelected.size === 0;
+  const delBtn = document.getElementById('btn-del-sel');
+  if(delBtn){
+    delBtn.textContent = `删除选中 (${state.localSelected.size})`;
+    delBtn.disabled = state.localSelected.size === 0;
+  }
 }
 async function deleteLocal(id){
   if(!confirm('确定删除本地谱面 #' + id + ' 吗？')) return;
   await api(`/api/downloads/${id}`, {method:'DELETE'});
   toast('已删除本地谱面 #' + id);
   refreshDownloads();
+}
+async function deleteSelectedLocal(){
+  const ids = Array.from(state.localSelected);
+  if(!ids.length) return;
+  if(!confirm(`确定批量删除选中的 ${ids.length} 张本地谱面吗？`)) return;
+  try {
+    const res = await api('/api/downloads/delete-batch', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ ids })
+    });
+    state.localSelected.clear();
+    toast(`已批量删除 ${res.deleted} 张本地谱面`, 'ok');
+    refreshDownloads();
+  } catch(e){ toast('删除失败: ' + e.message, 'err'); }
 }
 
 async function packCharts(all){
@@ -990,18 +1070,15 @@ async function packCharts(all){
   try {
     const res = await api('/api/pack', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ ids, name, mode })
+      body: JSON.stringify({ ids, name, mode, deleteSources: state.deleteSourcesAfterPack })
     });
-    toast(`打包完成: ${res.fileName} (${res.chartCount} 张, ${fmtBytes(res.size)})`, 'ok');
+    const extra = res.deletedSources ? `，已清理 ${res.deletedSources} 个源文件` : '';
+    toast(`打包完成: ${res.fileName} (${res.chartCount} 张, ${fmtBytes(res.size)}${extra})`, 'ok');
     document.getElementById('pack-name').value = '';
+    if(res.deletedSources) state.localSelected.clear();
+    refreshDownloads();
     refreshPackages();
-    // Trigger browser download immediately
-    const a = document.createElement('a');
-    a.href = res.url;
-    a.download = res.fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    exportFile(res.url, 'pkg');
   } catch(e){ toast('打包失败: ' + e.message, 'err'); }
 }
 
@@ -1022,7 +1099,7 @@ async function refreshPackages(){
           <td>${fmtBytes(p.size)}</td>
           <td class="meta">${esc(fmtDate(p.modified_at))}</td>
           <td class="row">
-            <a href="${url}"><button class="sm ok">下载 ZIP</button></a>
+            <button class="sm ok" onclick="exportFile(${JSON.stringify(url)},'pkg')">导出 ZIP</button>
             <button class="sm danger" onclick="deletePkg(${JSON.stringify(p.file_name)})">删除</button>
           </td>
         </tr>
@@ -1039,6 +1116,7 @@ async function deletePkg(name){
 
 // ---------- BOOTSTRAP ----------
 async function init(){
+  syncDeletePrefs();
   await Promise.all([loadAuth(), refreshDownloads(), refreshPackages()]);
   loadCharts();
   setInterval(() => {

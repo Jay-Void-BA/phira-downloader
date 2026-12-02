@@ -54,7 +54,7 @@ pub const RunningServer = struct {
             };
             ctx.* = .{ .app = self.app, .stream = stream };
 
-            const th = std.Thread.spawn(.{}, handleConnectionThread, .{ctx}) catch {
+            const th = std.Thread.spawn(.{ .stack_size = 1024 * 1024 }, handleConnectionThread, .{ctx}) catch {
                 self.gpa.destroy(ctx);
                 stream.close(self.io);
                 continue;
@@ -214,8 +214,11 @@ fn handleRequest(app: *App, arena: Allocator, req: *http.Server.Request) !void {
         try sendJson(req, .ok, body);
         return;
     }
+    if (method == .POST and std.mem.eql(u8, path, "/api/downloads/delete-batch")) {
+        return handleDeleteBatchDownloads(app, arena, req);
+    }
     if (std.mem.startsWith(u8, path, "/api/downloads/")) {
-        return handleDownloadItemRoutes(app, arena, req, method, path["/api/downloads/".len..]);
+        return handleDownloadItemRoutes(app, arena, req, method, path["/api/downloads/".len..], query);
     }
 
     if (method == .POST and std.mem.eql(u8, path, "/api/pack")) {
@@ -225,7 +228,7 @@ fn handleRequest(app: *App, arena: Allocator, req: *http.Server.Request) !void {
         return handleListPackages(app, arena, req);
     }
     if (std.mem.startsWith(u8, path, "/api/packages/")) {
-        return handlePackageItemRoutes(app, arena, req, method, path["/api/packages/".len..]);
+        return handlePackageItemRoutes(app, arena, req, method, path["/api/packages/".len..], query);
     }
 
     try sendJsonError(req, .not_found, "not found");
@@ -544,7 +547,42 @@ fn handleEnqueueDownloads(app: *App, arena: Allocator, req: *http.Server.Request
     try sendJson(req, .ok, out);
 }
 
-fn handleDownloadItemRoutes(app: *App, arena: Allocator, req: *http.Server.Request, method: http.Method, rest: []const u8) !void {
+fn hasTruthyQueryParam(query: []const u8, key: []const u8) bool {
+    var it = std.mem.splitScalar(u8, query, '&');
+    while (it.next()) |pair| {
+        if (pair.len == 0) continue;
+        const eq = std.mem.findScalar(u8, pair, '=') orelse continue;
+        if (!std.mem.eql(u8, pair[0..eq], key)) continue;
+        const v = pair[eq + 1 ..];
+        return std.mem.eql(u8, v, "1") or std.ascii.eqlIgnoreCase(v, "true");
+    }
+    return false;
+}
+
+fn handleDeleteBatchDownloads(app: *App, arena: Allocator, req: *http.Server.Request) !void {
+    const body = readRequestBody(arena, req) catch {
+        return sendJsonError(req, .bad_request, "invalid body");
+    };
+    const DelReq = struct {
+        ids: []const i32 = &.{},
+    };
+    const parsed = std.json.parseFromSlice(DelReq, arena, body, .{
+        .ignore_unknown_fields = true,
+    }) catch {
+        return sendJsonError(req, .bad_request, "invalid JSON");
+    };
+
+    var deleted: usize = 0;
+    for (parsed.value.ids) |id| {
+        app.downloader.removeTask(id);
+        if (try app.store.removeDownload(id)) deleted += 1;
+    }
+
+    const out = try std.fmt.allocPrint(arena, "{{\"deleted\":{d}}}", .{deleted});
+    try sendJson(req, .ok, out);
+}
+
+fn handleDownloadItemRoutes(app: *App, arena: Allocator, req: *http.Server.Request, method: http.Method, rest: []const u8, query: []const u8) !void {
     if (method == .POST and std.mem.endsWith(u8, rest, "/cancel")) {
         const id = std.fmt.parseInt(i32, rest[0 .. rest.len - "/cancel".len], 10) catch {
             return sendJsonError(req, .bad_request, "invalid id");
@@ -571,7 +609,12 @@ fn handleDownloadItemRoutes(app: *App, arena: Allocator, req: *http.Server.Reque
             return sendJsonError(req, .not_found, "downloaded chart not found");
         };
         const full_path = try app.store.chartPath(arena, dl.file_name);
-        return streamFileDownload(app.io, arena, req, full_path, dl.file_name, "application/octet-stream");
+        try streamFileDownload(app.io, arena, req, full_path, dl.file_name, "application/octet-stream");
+        if (hasTruthyQueryParam(query, "deleteAfter")) {
+            app.downloader.removeTask(id);
+            _ = app.store.removeDownload(id) catch {};
+        }
+        return;
     }
     if (method == .DELETE) {
         const id = std.fmt.parseInt(i32, rest, 10) catch {
@@ -594,6 +637,7 @@ fn handlePackCharts(app: *App, arena: Allocator, req: *http.Server.Request) !voi
         ids: []const i32 = &.{},
         name: []const u8 = "",
         mode: []const u8 = "pez",
+        deleteSources: bool = false,
     };
     const parsed = std.json.parseFromSlice(PackReq, arena, body, .{
         .ignore_unknown_fields = true,
@@ -655,7 +699,7 @@ fn handlePackCharts(app: *App, arena: Allocator, req: *http.Server.Request) !voi
     var zw = zip_mod.ZipWriter.init(arena, app.io, out_file);
     defer zw.deinit();
 
-    var packed_count: usize = 0;
+    var packed_ids: std.ArrayList(i32) = .empty;
     for (selected.items) |ch| {
         const src_path = try app.store.chartPath(arena, ch.file_name);
         const entry_name = if (is_phira_mode)
@@ -663,9 +707,10 @@ fn handlePackCharts(app: *App, arena: Allocator, req: *http.Server.Request) !voi
         else
             ch.file_name;
         _ = zw.addFile(entry_name, src_path, now_s) catch continue;
-        packed_count += 1;
+        try packed_ids.append(arena, ch.id);
     }
 
+    const packed_count = packed_ids.items.len;
     if (packed_count == 0) {
         return sendJsonError(req, .bad_request, "selected chart files missing on disk");
     }
@@ -702,6 +747,16 @@ fn handlePackCharts(app: *App, arena: Allocator, req: *http.Server.Request) !voi
     try Io.Dir.rename(cwd, tmp_path, cwd, final_path, app.io);
     renamed = true;
 
+    var deleted_sources: usize = 0;
+    if (parsed.value.deleteSources) {
+        for (packed_ids.items) |pid| {
+            app.downloader.removeTask(pid);
+            if (app.store.removeDownload(pid) catch false) {
+                deleted_sources += 1;
+            }
+        }
+    }
+
     const enc_name = try store_mod.urlEncode(arena, raw_zip_name);
     const url = try std.fmt.allocPrint(arena, "/api/packages/{s}", .{enc_name});
 
@@ -709,6 +764,7 @@ fn handlePackCharts(app: *App, arena: Allocator, req: *http.Server.Request) !voi
         fileName: []const u8,
         size: u64,
         chartCount: usize,
+        deletedSources: usize,
         mode: []const u8,
         url: []const u8,
     };
@@ -716,6 +772,7 @@ fn handlePackCharts(app: *App, arena: Allocator, req: *http.Server.Request) !voi
         .fileName = raw_zip_name,
         .size = total_size,
         .chartCount = packed_count,
+        .deletedSources = deleted_sources,
         .mode = if (is_phira_mode) "phira" else "pez",
         .url = url,
     }, .{});
@@ -728,7 +785,7 @@ fn handleListPackages(app: *App, arena: Allocator, req: *http.Server.Request) !v
     try sendJson(req, .ok, payload);
 }
 
-fn handlePackageItemRoutes(app: *App, arena: Allocator, req: *http.Server.Request, method: http.Method, raw_seg: []const u8) !void {
+fn handlePackageItemRoutes(app: *App, arena: Allocator, req: *http.Server.Request, method: http.Method, raw_seg: []const u8, query: []const u8) !void {
     const name = try store_mod.urlDecode(arena, raw_seg);
     if (!store_mod.isSafeSegment(name) or !std.mem.endsWith(u8, name, ".zip")) {
         return sendJsonError(req, .bad_request, "invalid package filename");
@@ -736,7 +793,11 @@ fn handlePackageItemRoutes(app: *App, arena: Allocator, req: *http.Server.Reques
     const full_path = try app.store.packagePath(arena, name);
 
     if (method == .GET) {
-        return streamFileDownload(app.io, arena, req, full_path, name, "application/zip");
+        try streamFileDownload(app.io, arena, req, full_path, name, "application/zip");
+        if (hasTruthyQueryParam(query, "deleteAfter")) {
+            Io.Dir.cwd().deleteFile(app.io, full_path) catch {};
+        }
+        return;
     }
     if (method == .DELETE) {
         Io.Dir.cwd().deleteFile(app.io, full_path) catch |err| switch (err) {
@@ -792,4 +853,12 @@ fn streamFileDownload(
         offset += n;
     }
     try body_writer.end();
+}
+
+test "hasTruthyQueryParam parses query flags" {
+    try std.testing.expect(hasTruthyQueryParam("deleteAfter=1", "deleteAfter"));
+    try std.testing.expect(hasTruthyQueryParam("a=0&deleteAfter=true&b=2", "deleteAfter"));
+    try std.testing.expect(!hasTruthyQueryParam("deleteAfter=0", "deleteAfter"));
+    try std.testing.expect(!hasTruthyQueryParam("deleteAfter=false", "deleteAfter"));
+    try std.testing.expect(!hasTruthyQueryParam("foo=1", "deleteAfter"));
 }

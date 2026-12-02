@@ -227,7 +227,7 @@ pub const DownloadManager = struct {
 
     fn ensureThreadsLocked(self: *DownloadManager, want: u32) !void {
         while (self.threads.items.len < want) {
-            const th = try std.Thread.spawn(.{}, workerLoop, .{self});
+            const th = try std.Thread.spawn(.{ .stack_size = 1024 * 1024 }, workerLoop, .{self});
             try self.threads.append(self.gpa, th);
         }
     }
@@ -701,7 +701,7 @@ pub const DownloadManager = struct {
 
         var spawn_err: ?anyerror = null;
         for (0..ranges.len) |i| {
-            threads[i] = std.Thread.spawn(.{}, chunkWorkerMain, .{&ctxs[i]}) catch |err| {
+            threads[i] = std.Thread.spawn(.{ .stack_size = 1024 * 1024 }, chunkWorkerMain, .{&ctxs[i]}) catch |err| {
                 spawn_err = err;
                 task.cancel_flag.store(true, .release);
                 break;

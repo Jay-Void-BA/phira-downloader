@@ -81,13 +81,16 @@ jobs:
 
           PACK_RESP=$(curl -fsS -X POST http://127.0.0.1:18080/api/pack \
             -H 'Content-Type: application/json' \
-            -d "{\"ids\":[${CHART_ID}],\"name\":\"smoke-pack\",\"mode\":\"phira\"}")
+            -d "{\"ids\":[${CHART_ID}],\"name\":\"smoke-pack\",\"mode\":\"phira\",\"deleteSources\":true}")
           echo "Pack response: $PACK_RESP"
           echo "$PACK_RESP" | grep -q '"chartCount":1'
+          echo "$PACK_RESP" | grep -q '"deletedSources":1'
 
-          curl -fsS "http://127.0.0.1:18080/api/packages/smoke-pack.zip" -o /tmp/smoke-pack.zip
+          curl -fsS "http://127.0.0.1:18080/api/packages/smoke-pack.zip?deleteAfter=1" -o /tmp/smoke-pack.zip
           unzip -t /tmp/smoke-pack.zip
           unzip -l /tmp/smoke-pack.zip | grep -q 'export.json'
+          # Verify deleteAfter=1 removed the archived package after transfer
+          curl -fsS http://127.0.0.1:18080/api/packages | grep -q '^\[\]$'
 
   build:
     name: Build (${{ matrix.asset }})
@@ -205,11 +208,12 @@ jobs:
             rm -rf zig-out
             zig build lib-android \
               -Dtarget="${ZIG_TARGET}" \
-              -Doptimize=ReleaseSafe \
+              -Doptimize=ReleaseSmall \
               --libc "/tmp/libc-${ABI}.txt" 2>&1 | tee -a "$LOG"
 
             mkdir -p "mobile/android/src/main/jniLibs/${ABI}"
             cp zig-out/lib/libphira_downloader.so "mobile/android/src/main/jniLibs/${ABI}/libphira_downloader.so"
+            ls -lh "mobile/android/src/main/jniLibs/${ABI}/libphira_downloader.so" | tee -a "$LOG"
             "$LLVM_NM" -D "mobile/android/src/main/jniLibs/${ABI}/libphira_downloader.so" | grep -q "Java_com_phira_downloader_MainActivity_nativeStartServer"
           }
 

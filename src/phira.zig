@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const Io = std.Io;
 const http = std.http;
 const Allocator = std.mem.Allocator;
@@ -137,6 +138,7 @@ pub const PhiraClient = struct {
     io: Io,
     store: *store_mod.Store,
     environ_map: ?*const std.process.Environ.Map,
+    ca_bundle_path: ?[]u8 = null,
     mutex: Io.Mutex = .init,
     token: ?[]u8 = null,
     refresh_token: ?[]u8 = null,
@@ -147,12 +149,14 @@ pub const PhiraClient = struct {
         io: Io,
         store: *store_mod.Store,
         environ_map: ?*const std.process.Environ.Map,
+        ca_bundle_path: ?[]const u8,
     ) PhiraClient {
         var self: PhiraClient = .{
             .gpa = gpa,
             .io = io,
             .store = store,
             .environ_map = environ_map,
+            .ca_bundle_path = if (ca_bundle_path) |p| (if (p.len > 0) gpa.dupe(u8, p) catch null else null) else null,
         };
         if (store.loadSession(gpa) catch null) |sess| {
             self.token = @constCast(sess.token);
@@ -166,6 +170,7 @@ pub const PhiraClient = struct {
     }
 
     pub fn deinit(self: *PhiraClient) void {
+        if (self.ca_bundle_path) |p| self.gpa.free(p);
         if (self.token) |t| self.gpa.free(t);
         if (self.refresh_token) |rt| self.gpa.free(rt);
     }
@@ -177,6 +182,27 @@ pub const PhiraClient = struct {
         };
         if (self.environ_map) |env| {
             client.initDefaultProxies(arena, env) catch {};
+        }
+        if (!http.Client.disable_tls) {
+            const now = Io.Clock.real.now(self.io);
+            if (self.ca_bundle_path) |ca_path| {
+                client.ca_bundle.addCertsFromFilePath(self.gpa, self.io, now, Io.Dir.cwd(), ca_path) catch {};
+                if (client.ca_bundle.map.count() > 0) {
+                    client.now = now;
+                }
+            }
+            if (builtin.abi.isAndroid() and client.now == null) {
+                const android_dirs = [_][]const u8{
+                    "/apex/com.android.conscrypt/cacerts",
+                    "/system/etc/security/cacerts",
+                };
+                for (android_dirs) |dir_path| {
+                    client.ca_bundle.addCertsFromDirPathAbsolute(self.gpa, self.io, now, dir_path) catch {};
+                }
+                if (client.ca_bundle.map.count() > 0) {
+                    client.now = now;
+                }
+            }
         }
         return client;
     }

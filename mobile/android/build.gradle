@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+android {
+    namespace 'com.phira.downloader'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.phira.downloader'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0-rc.2'
+    }
+
+    signingConfigs {
+        release {
+            def ksFile = System.getenv('ANDROID_KEYSTORE_FILE')
+            if (ksFile != null && !ksFile.isEmpty()) {
+                storeFile file(ksFile)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASS') ?: 'phira123'
+                keyAlias System.getenv('ANDROID_KEY_ALIAS') ?: 'phira'
+                keyPassword System.getenv('ANDROID_KEY_PASS') ?: 'phira123'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            def ksFile = System.getenv('ANDROID_KEYSTORE_FILE')
+            if (ksFile != null && !ksFile.isEmpty()) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+}

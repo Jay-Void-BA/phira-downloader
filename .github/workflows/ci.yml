@@ -57,7 +57,6 @@ jobs:
           curl -fsS http://127.0.0.1:18080/api/downloads | grep -q '"tasks":'
           curl -fsS http://127.0.0.1:18080/api/packages | grep -q '^\['
 
-          # End-to-end online chart query, detail, multi-threaded download & ZIP pack test
           CHART_JSON=$(curl -fsS "http://127.0.0.1:18080/api/charts?tab=ranked&division=regular&page=1&pageNum=1")
           CHART_ID=$(echo "$CHART_JSON" | python3 -c "import sys,json; r=json.load(sys.stdin)['results']; print(r[0]['id'])")
           echo "Testing chart #$CHART_ID"
@@ -145,9 +144,188 @@ jobs:
           name: ${{ matrix.asset }}
           path: dist/*
 
+  build-android:
+    name: Build Android APK
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Zig 0.16.0
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Bundle CA certificates for Android TLS
+        run: |
+          mkdir -p mobile/android/src/main/assets
+          curl -fsSL https://curl.se/ca/cacert.pem -o mobile/android/src/main/assets/cacert.pem
+
+      - name: Cross-compile Zig JNI libraries (arm64-v8a, armeabi-v7a, x86_64)
+        run: |
+          set -euo pipefail
+          NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_ROOT" ] || [ ! -d "$NDK_ROOT" ]; then
+            NDK_ROOT="$(ls -d "${ANDROID_HOME}/ndk/"* | sort -V | tail -n 1)"
+          fi
+          SYSROOT="${NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          echo "Using NDK sysroot: $SYSROOT"
+
+          build_abi() {
+            local ABI="$1"
+            local ZIG_TARGET="$2"
+            local NDK_TRIPLE="$3"
+
+            printf 'include_dir=%s/usr/include\nsys_include_dir=%s/usr/include/%s\ncrt_dir=%s/usr/lib/%s/24\nmsvc_lib_dir=\nkernel32_lib_dir=\ngcc_dir=\n' \
+              "$SYSROOT" "$SYSROOT" "$NDK_TRIPLE" "$SYSROOT" "$NDK_TRIPLE" > "/tmp/libc-${ABI}.txt"
+
+            rm -rf zig-out
+            zig build lib-android \
+              -Dtarget="${ZIG_TARGET}" \
+              -Doptimize=ReleaseSafe \
+              --libc "/tmp/libc-${ABI}.txt"
+
+            mkdir -p "mobile/android/src/main/jniLibs/${ABI}"
+            cp zig-out/lib/libphira_downloader.so "mobile/android/src/main/jniLibs/${ABI}/libphira_downloader.so"
+            nm -D "mobile/android/src/main/jniLibs/${ABI}/libphira_downloader.so" | grep -q "Java_com_phira_downloader_MainActivity_nativeStartServer"
+          }
+
+          build_abi "arm64-v8a" "aarch64-linux-android.24" "aarch64-linux-android"
+          build_abi "armeabi-v7a" "arm-linux-androideabi.24" "arm-linux-androideabi"
+          build_abi "x86_64" "x86_64-linux-android.24" "x86_64-linux-android"
+
+      - name: Build and sign Android APK
+        run: |
+          set -euo pipefail
+          KEYSTORE="/tmp/phira-release.jks"
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE" \
+            -storetype PKCS12 \
+            -alias phira \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass phira123 -keypass phira123 \
+            -dname "CN=PhiraDownloader, OU=Mobile, O=PhiraDownloader, L=Internet, S=Internet, C=CN"
+
+          ANDROID_KEYSTORE_FILE="$KEYSTORE" \
+          ANDROID_KEYSTORE_PASS="phira123" \
+          ANDROID_KEY_ALIAS="phira" \
+          ANDROID_KEY_PASS="phira123" \
+          gradle -p mobile/android assembleRelease --no-daemon
+
+          mkdir -p dist
+          APK_PATH="$(ls mobile/android/build/outputs/apk/release/*.apk | head -n 1)"
+          echo "Built APK: $APK_PATH"
+          cp "$APK_PATH" dist/phira-downloader-android.apk
+
+          APKSIGNER="$(ls -d "${ANDROID_HOME}/build-tools/"*/apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs dist/phira-downloader-android.apk
+          unzip -l dist/phira-downloader-android.apk | grep "libphira_downloader.so"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: phira-downloader-android-apk
+          path: dist/phira-downloader-android.apk
+
+  build-ios:
+    name: Build iOS IPA
+    needs: check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Zig 0.16.0
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Compile Zig static library for iOS arm64
+        run: |
+          zig build lib-ios -Dtarget=aarch64-ios.15.0 -Doptimize=ReleaseSafe
+          ls -lh zig-out/lib/libphira_downloader.a
+
+      - name: Build Swift iOS App & package IPA
+        run: |
+          set -euo pipefail
+          APP_DIR="Payload/PhiraDownloader.app"
+          rm -rf Payload dist
+          mkdir -p "$APP_DIR" dist
+
+          # Bundle Mozilla CA roots so Zig TLS works natively on iOS
+          curl -fsSL https://curl.se/ca/cacert.pem -o "$APP_DIR/cacert.pem"
+
+          # Generate crisp 180x180 PNG AppIcon without external dependencies
+          python3 - <<'PY'
+          import struct, zlib
+          w = h = 180
+          rows = []
+          for y in range(h):
+              row = bytearray([0])
+              for x in range(w):
+                  # Dark background (#0b0f17) with cyan arrow (#38bdf8) & indigo bar (#818cf8)
+                  r, g, b = 11, 15, 23
+                  cx, cy = x - 90, y - 90
+                  # Downward arrow shaft + head
+                  in_shaft = (-16 <= cx <= 16) and (-48 <= cy <= 6)
+                  in_head = (0 <= cy <= 34) and (abs(cx) <= (34 - cy) * 1.15)
+                  in_bar = (-44 <= cx <= 44) and (44 <= cy <= 58)
+                  if in_shaft or in_head:
+                      r, g, b = 56, 189, 248
+                  elif in_bar:
+                      r, g, b = 129, 140, 248
+                  row.extend((r, g, b, 255))
+              rows.append(bytes(row))
+          raw = b"".join(rows)
+          def chunk(tag, data):
+              return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+          png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+          with open("Payload/PhiraDownloader.app/AppIcon.png", "wb") as f:
+              f.write(png)
+          PY
+
+          cp mobile/ios/Info.plist "$APP_DIR/Info.plist"
+          plutil -lint "$APP_DIR/Info.plist"
+
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcrun --sdk iphoneos swiftc \
+            -target arm64-apple-ios15.0 \
+            -sdk "$SDK" \
+            -O \
+            -import-objc-header mobile/ios/phira.h \
+            mobile/ios/App.swift \
+            zig-out/lib/libphira_downloader.a \
+            -framework UIKit \
+            -framework WebKit \
+            -framework Foundation \
+            -o "$APP_DIR/PhiraDownloader"
+
+          codesign --force --sign - --timestamp=none "$APP_DIR"
+          file "$APP_DIR/PhiraDownloader"
+          otool -L "$APP_DIR/PhiraDownloader"
+
+          zip -r -y dist/phira-downloader-ios-arm64.ipa Payload
+          ls -lh dist/phira-downloader-ios-arm64.ipa
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: phira-downloader-ios-ipa
+          path: dist/phira-downloader-ios-arm64.ipa
+
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, build-android, build-ios]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

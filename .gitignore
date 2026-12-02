@@ -6,4 +6,14 @@ packages/
 session.json
 *.pez
 *.part
+*.ipa
+*.apk
+*.keystore
+*.jks
+dist/
+Payload/
+mobile/android/build/
+mobile/android/.gradle/
+mobile/android/src/main/jniLibs/
+mobile/android/src/main/assets/
 .DS_Store
